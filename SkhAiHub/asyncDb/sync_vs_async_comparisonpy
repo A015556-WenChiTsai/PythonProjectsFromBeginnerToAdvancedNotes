@@ -1,0 +1,85 @@
+import asyncio
+import time
+import logging
+
+# --- 1. 設定日誌 (記錄到檔案，方便觀察時間差) ---
+logging.basicConfig(
+    level=logging.DEBUG,
+    format='%(asctime)s.%(msecs)03d - %(message)s',
+    datefmt='%H:%M:%S',
+    handlers=[
+        logging.FileHandler("performance_log.txt", mode="w", encoding="utf-8"),
+        logging.StreamHandler()
+    ]
+)
+logger = logging.getLogger("Comparison")
+
+# --- 2. 模擬資料庫環境 ---
+class MockDB:
+    def __init__(self, mode):
+        self.mode = mode
+
+    # 同步執行：會卡住整個程式
+    def execute_sync(self, user_id):
+        logger.info(f"  [Sync] 用戶 {user_id} 開始查詢資料庫...")
+        time.sleep(1)  # 模擬耗時 1 秒的資料庫操作
+        result = f"Data_for_{user_id}"
+        logger.debug(f"  [Sync] 用戶 {user_id} 查詢完成，變數 result: {result}")
+        return result
+
+    # 非同步執行：遇到 I/O 會讓出控制權
+    async def execute_async(self, user_id):
+        logger.info(f"  [Async] 用戶 {user_id} 開始查詢資料庫...")
+        await asyncio.sleep(1)  # 模擬耗時 1 秒的非同步 I/O
+        result = f"Data_for_{user_id}"
+        logger.debug(f"  [Async] 用戶 {user_id} 查詢完成，變數 result: {result}")
+        return result
+
+# --- 3. 同步與非同步的 Service 寫法 ---
+
+# 原本的同步寫法
+def service_get_items_sync(db, user_id):
+    return db.execute_sync(user_id)
+
+# 非同步寫法
+async def service_get_items_async(db, user_id):
+    return await db.execute_async(user_id)
+
+# --- 4. 測試主程式：模擬 3 個用戶同時呼叫 ---
+
+async def run_comparison():
+    db = MockDB("Test")
+    user_count = 3
+
+    # --- 測試同步版 ---
+    logger.info("=== [開始測試：同步版 (Sync)] ===")
+    start_time = time.time()
+    sync_results = []
+    for i in range(user_count):
+        res = service_get_items_sync(db, i)
+        sync_results.append(res)
+    
+    sync_duration = time.time() - start_time
+    logger.info(f"=== [同步版結束] 總耗時: {sync_duration:.2f} 秒 ===\n")
+
+    # --- 測試非同步版 ---
+    logger.info("=== [開始測試：非同步版 (Async)] ===")
+    start_time = time.time()
+    
+    # 模擬多用戶同時呼叫 (併發)
+    tasks = [service_get_items_async(db, i) for i in range(user_count)]
+    async_results = await asyncio.gather(*tasks)
+    
+    async_duration = time.time() - start_time
+    logger.info(f"=== [非同步版結束] 總耗時: {async_duration:.2f} 秒 ===")
+    
+    logger.info(f"\n結論：非同步比同步快了 {sync_duration / async_duration:.1f} 倍！")
+
+# --- 5. VS Code Shift+Enter 相容執行邏輯 ---
+if __name__ == "__main__":
+    try:
+        loop = asyncio.get_running_loop()
+        if loop.is_running():
+            loop.create_task(run_comparison())
+    except RuntimeError:
+        asyncio.run(run_comparison())
